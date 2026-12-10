@@ -1,0 +1,1364 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # ===== CAMBIA ESTAS LINEAS SI QUIERES =====
+      APP_NAME: "DCZ Animes"
+      BRAND_NAME: "DCZ Animes"
+      SKIP_OP_SECONDS: "85"
+      APP_URL: "https://animeav1.com"
+      # ==============================================
+    steps:
+      - name: Instalar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Instalar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Aceptar licencias de Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Crear el proyecto
+        run: |
+          mkdir -p webapp && cd webapp
+          mkdir -p app/src/main/java/com/miapp/web
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          mkdir -p app/src/main/assets
+
+          cat > settings.gradle << 'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "WebApp"
+          include ':app'
+          EOF
+
+          cat > build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties << 'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
+          cat > app/build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.miapp.web'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.miapp.web'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.11.0'
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:label="@string/app_name"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:allowBackup="true"
+                  android:theme="@style/AppTheme">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize"
+                      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml << 'EOF'
+          <resources>
+              <string name="app_name">__NAME__</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/colors.xml << 'EOF'
+          <resources>
+              <color name="fondo">#07030F</color>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/styles.xml << 'EOF'
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/fondo</item>
+                  <item name="android:statusBarColor">@color/fondo</item>
+                  <item name="android:navigationBarColor">@color/fondo</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_foreground.xml << 'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#B44CFF"
+                  android:pathData="M54,54m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0" />
+              <path
+                  android:fillColor="#07030F"
+                  android:pathData="M47,41L47,67L69,54Z" />
+          </vector>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml << 'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/fondo" />
+              <foreground android:drawable="@drawable/ic_foreground" />
+          </adaptive-icon>
+          EOF
+
+          cat > app/src/main/java/com/miapp/web/MainActivity.java << 'EOF'
+          package com.miapp.web;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.pm.ActivityInfo;
+          import android.graphics.Bitmap;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.CookieManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
+          import android.widget.Toast;
+          import androidx.webkit.WebViewCompat;
+          import androidx.webkit.WebViewFeature;
+          import java.util.Collections;
+
+          public class MainActivity extends Activity {
+
+              private static final String START_URL = "__URL__";
+
+              private String injectJs = "";
+              private String playerJs = "";
+              private boolean playerInFrames = false;
+
+              private WebView web;
+              private FrameLayout root;
+              private View customView;
+              private WebChromeClient.CustomViewCallback customCallback;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode =
+                              WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
+
+                  injectJs = readAsset("inject.js");
+                  playerJs = readAsset("player.js");
+
+                  root = new FrameLayout(this);
+                  root.setBackgroundColor(0xFF07030F);
+                  web = new WebView(this);
+                  web.setBackgroundColor(0xFF07030F);
+                  root.addView(web, new FrameLayout.LayoutParams(
+                          FrameLayout.LayoutParams.MATCH_PARENT,
+                          FrameLayout.LayoutParams.MATCH_PARENT));
+                  setContentView(root);
+
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setUseWideViewPort(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setUserAgentString(s.getUserAgentString()
+                          .replace("; wv", "")
+                          .replace(" Version/4.0", ""));
+
+                  web.addJavascriptInterface(new CastBridge(), "DCZCast");
+
+                  CookieManager cm = CookieManager.getInstance();
+                  cm.setAcceptCookie(true);
+                  cm.setAcceptThirdPartyCookies(web, true);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          String scheme = request.getUrl().getScheme();
+                          return !("http".equals(scheme) || "https".equals(scheme));
+                      }
+
+                      @Override
+                      public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                          super.onPageStarted(view, url, favicon);
+                          injectAll(view);
+                      }
+
+                      @Override
+                      public void onPageCommitVisible(WebView view, String url) {
+                          super.onPageCommitVisible(view, url);
+                          injectAll(view);
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          super.onPageFinished(view, url);
+                          injectAll(view);
+                      }
+
+                      @Override
+                      public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                          if (request.isForMainFrame()) {
+                              String html = "<html><body style='margin:0;background:#07030f;color:#f1f5f9;"
+                                      + "font-family:sans-serif;text-align:center;padding-top:30vh'>"
+                                      + "<h2>Sin conexion</h2><p>Revisa tu internet.</p>"
+                                      + "<a href='" + START_URL + "' style='color:#c084fc;font-size:18px'>Reintentar</a>"
+                                      + "</body></html>";
+                              view.loadDataWithBaseURL(START_URL, html, "text/html", "UTF-8", null);
+                          }
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onShowCustomView(View view, CustomViewCallback callback) {
+                          if (customView != null) {
+                              callback.onCustomViewHidden();
+                              return;
+                          }
+                          customView = view;
+                          customCallback = callback;
+                          web.setVisibility(View.GONE);
+                          root.addView(view, new FrameLayout.LayoutParams(
+                                  FrameLayout.LayoutParams.MATCH_PARENT,
+                                  FrameLayout.LayoutParams.MATCH_PARENT));
+                          view.setKeepScreenOn(true);
+                          setFullscreen(true);
+                      }
+
+                      @Override
+                      public void onHideCustomView() {
+                          hideCustom();
+                      }
+
+                      @Override
+                      public Bitmap getDefaultVideoPoster() {
+                          return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                      }
+                  });
+
+                  if (!playerJs.isEmpty()
+                          && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                      WebViewCompat.addDocumentStartJavaScript(web, playerJs, Collections.singleton("*"));
+                      playerInFrames = true;
+                  }
+
+                  if (savedInstanceState != null) {
+                      web.restoreState(savedInstanceState);
+                  } else {
+                      web.loadUrl(START_URL);
+                  }
+              }
+
+              private String readAsset(String name) {
+                  try {
+                      java.io.InputStream in = getAssets().open(name);
+                      java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                      byte[] buf = new byte[4096];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      in.close();
+                      return out.toString("UTF-8");
+                  } catch (Exception e) {
+                      return "";
+                  }
+              }
+
+              private void injectAll(WebView v) {
+                  v.evaluateJavascript(injectJs, null);
+                  if (!playerInFrames) v.evaluateJavascript(playerJs, null);
+              }
+
+              private void hideCustom() {
+                  if (customView == null) return;
+                  root.removeView(customView);
+                  customView = null;
+                  if (customCallback != null) customCallback.onCustomViewHidden();
+                  customCallback = null;
+                  web.setVisibility(View.VISIBLE);
+                  setFullscreen(false);
+              }
+
+              @SuppressWarnings("deprecation")
+              private void setFullscreen(boolean on) {
+                  View decor = getWindow().getDecorView();
+                  if (on) {
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                      decor.setSystemUiVisibility(
+                              View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                              | View.SYSTEM_UI_FLAG_FULLSCREEN
+                              | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                              | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                              | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                              | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+                  } else {
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                      decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                  }
+              }
+
+              @Override
+              @SuppressWarnings("deprecation")
+              public void onBackPressed() {
+                  if (customView != null) {
+                      hideCustom();
+                  } else if (web.canGoBack()) {
+                      web.goBack();
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+
+              private class CastBridge {
+                  @JavascriptInterface
+                  public void cast() {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              openCast();
+                          }
+                      });
+                  }
+              }
+
+              private void openCast() {
+                  try {
+                      startActivity(new Intent(Settings.ACTION_CAST_SETTINGS));
+                  } catch (Exception e) {
+                      Toast.makeText(this,
+                              "Desliza hacia abajo desde arriba y toca Transmitir o Cast",
+                              Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle outState) {
+                  super.onSaveInstanceState(outState);
+                  web.saveState(outState);
+              }
+          }
+          EOF
+
+          cat > app/src/main/assets/inject.js << 'EOF'
+          (function () {
+            'use strict';
+            if (window.__dcz) return;
+            var de = document.documentElement;
+            if (!de) return;
+            window.__dcz = 1;
+
+            var BRAND = '__BRAND__';
+
+            /* ================= CSS: neon + liquid glass ================= */
+            var CSS = `
+          :root{
+            --dcz-bg:#07030f;
+            --dcz-glass:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.06) 48%,rgba(190,90,255,.16));
+            color-scheme:dark;
+          }
+          html{background:#07030f!important;-webkit-tap-highlight-color:rgba(180,76,255,.28)}
+          body{background:transparent!important}
+          body::before{
+            content:'';position:fixed;inset:-25%;z-index:-1;pointer-events:none;
+            background:
+              radial-gradient(38% 26% at 14% 6%,rgba(168,85,247,.55),transparent 72%),
+              radial-gradient(34% 26% at 92% 34%,rgba(236,72,153,.26),transparent 72%),
+              radial-gradient(46% 34% at 48% 104%,rgba(124,58,237,.5),transparent 72%);
+            animation:dczDrift 20s ease-in-out infinite alternate;
+          }
+          @keyframes dczDrift{to{transform:translate3d(3%,2.5%,0) scale(1.1)}}
+          @keyframes dczPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.14)}}
+          *{scrollbar-width:none}
+          ::-webkit-scrollbar{display:none}
+          ::selection{background:rgba(180,76,255,.5);color:#fff}
+
+          /* wrappers opacos -> transparentes para ver el resplandor */
+          [data-dcz-bg]{background:transparent!important}
+
+          /* logo */
+          .dcz-brand{
+            display:inline-block;font-family:sans-serif-condensed,'Arial Narrow',Roboto,sans-serif;
+            font-weight:900;font-size:28px;line-height:1.05;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;
+            background:linear-gradient(100deg,#fff 0%,#ead6ff 34%,#c084fc 66%,#f0abfc 100%);
+            -webkit-background-clip:text;background-clip:text;color:transparent!important;-webkit-text-fill-color:transparent;
+            filter:drop-shadow(0 0 9px rgba(192,38,211,.8)) drop-shadow(0 0 22px rgba(124,58,237,.65));
+          }
+
+          @media (max-width:420px){.dcz-brand{font-size:26px;letter-spacing:.05em}}
+
+          /* cabecera */
+          [data-dcz-header]{
+            background:linear-gradient(to bottom,rgba(7,3,15,.94),rgba(7,3,15,.5) 65%,transparent)!important;
+            border-color:transparent!important;box-shadow:none!important;
+          }
+
+          /* liquid glass (con desenfoque) */
+          [data-dcz-glass]{
+            background:var(--dcz-glass)!important;
+            -webkit-backdrop-filter:blur(18px) saturate(190%) brightness(1.08);
+            backdrop-filter:blur(18px) saturate(190%) brightness(1.08);
+            border:1px solid rgba(255,255,255,.24)!important;
+            box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -1px 0 rgba(255,255,255,.1),0 6px 22px rgba(124,58,237,.38)!important;
+            color:#fff!important;
+          }
+          /* etiquetas y chips (sin desenfoque, mas ligero) */
+          [data-dcz-chip]{
+            background:var(--dcz-glass)!important;
+            border:1px solid rgba(255,255,255,.22)!important;
+            box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 14px rgba(124,58,237,.3)!important;
+            color:#fff!important;
+          }
+
+          /* boton principal neon */
+          [data-dcz-cta]{
+            background:linear-gradient(135deg,#b45cff 0%,#7c3aed 48%,#e040fb 100%)!important;
+            color:#fff!important;border:1px solid rgba(255,255,255,.4)!important;border-radius:18px!important;
+            box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 0 0 1px rgba(216,180,254,.25),0 8px 28px rgba(168,85,247,.7),0 0 56px rgba(217,70,239,.38)!important;
+            animation:dczPulse 3.4s ease-in-out infinite;
+          }
+          [data-dcz-cta] svg{filter:drop-shadow(0 0 6px rgba(255,255,255,.7))}
+
+          /* titulo principal */
+          [data-dcz-title]{
+            font-weight:900!important;letter-spacing:-.03em!important;
+            text-shadow:0 2px 28px rgba(168,85,247,.65),0 0 3px rgba(255,255,255,.35);
+          }
+
+          /* tarjetas estilo poster */
+          [data-dcz-poster]{
+            border-radius:20px!important;overflow:hidden;
+            box-shadow:0 0 0 1px rgba(216,180,254,.22),0 12px 32px rgba(76,29,149,.65),0 0 24px rgba(168,85,247,.18)!important;
+            transition:transform .25s cubic-bezier(.2,.8,.2,1);
+          }
+          [data-dcz-card]:active [data-dcz-poster],[data-dcz-card]:active>[data-dcz-poster]{transform:scale(.96)}
+
+          /* filas horizontales tipo Netflix (solo inicio) */
+          [data-dcz-row]{
+            display:flex!important;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden;
+            gap:14px!important;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;
+            padding:8px var(--dcz-pad,16px) 24px!important;margin-left:calc(-1 * var(--dcz-pad,16px))!important;
+            margin-right:calc(-1 * var(--dcz-pad,16px))!important;scroll-padding-left:var(--dcz-pad,16px);
+          }
+          [data-dcz-row]>*{flex:0 0 64%!important;max-width:64%!important;min-width:0;scroll-snap-align:start}
+
+          /* barra inferior flotante de cristal */
+          [data-dcz-nav]{
+            position:fixed!important;left:14px!important;right:14px!important;top:auto!important;
+            bottom:calc(12px + env(safe-area-inset-bottom,0px))!important;width:auto!important;max-width:none!important;
+            margin:0!important;transform:none!important;border-radius:30px!important;z-index:2147483000!important;
+            background:var(--dcz-glass)!important;
+            -webkit-backdrop-filter:blur(28px) saturate(210%) brightness(1.1);
+            backdrop-filter:blur(28px) saturate(210%) brightness(1.1);
+            border:1px solid rgba(255,255,255,.26)!important;
+            box-shadow:inset 0 1px 1px rgba(255,255,255,.6),inset 0 -10px 22px rgba(168,85,247,.2),0 16px 44px rgba(124,58,237,.6)!important;
+          }
+          [data-dcz-nav] *{background:transparent!important}
+          [data-dcz-active]{
+            color:#f0dcff!important;text-shadow:0 0 14px rgba(217,70,239,.95);
+            filter:drop-shadow(0 0 8px rgba(192,38,211,.95));
+          }
+
+          /* reproductor */
+          [data-dcz-pframe]{
+            border-radius:22px!important;overflow:hidden;background:#05020b!important;
+            box-shadow:0 0 0 1px rgba(216,180,254,.32),0 18px 50px rgba(76,29,149,.75),0 0 40px rgba(168,85,247,.3)!important;
+          }
+          [data-dcz-pbar]{
+            background:linear-gradient(to top,rgba(26,8,52,.94),rgba(70,24,120,.42) 62%,transparent)!important;
+            -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+          }
+          [data-dcz-pbar] svg{filter:drop-shadow(0 0 5px rgba(192,132,252,.9));color:#f3e8ff}
+          input[type=range]{accent-color:#b44cff}
+
+          /* entradas y ventanas */
+          input,textarea,select{
+            background:rgba(255,255,255,.08)!important;color:#fff!important;border:1px solid rgba(255,255,255,.22)!important;
+            border-radius:14px!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+          }
+          [role=dialog],[role=menu],[role=listbox],[popover]{
+            background:linear-gradient(135deg,rgba(60,20,110,.72),rgba(24,8,48,.7))!important;
+            -webkit-backdrop-filter:blur(30px) saturate(190%);backdrop-filter:blur(30px) saturate(190%);
+            border:1px solid rgba(255,255,255,.22)!important;border-radius:22px!important;
+            box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 20px 60px rgba(76,29,149,.7)!important;
+          }
+          `;
+
+            function ensureCss() {
+              var s = document.getElementById('dcz-css');
+              if (s && s.isConnected) return;
+              s = document.createElement('style');
+              s.id = 'dcz-css';
+              s.textContent = CSS;
+              (document.head || de).appendChild(s);
+            }
+
+            /* ================= utilidades de color ================= */
+            var cvs = null, cx = null, cache = {};
+            var RGBRX = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/;
+
+            function parse(s) {
+              if (cache[s]) return cache[s];
+              var out = null, m = RGBRX.exec(s);
+              if (m) {
+                var a = m[4] === undefined ? 1 : (m[5] === '%' ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+                out = [+m[1], +m[2], +m[3], a];
+              } else {
+                try {
+                  if (!cx) {
+                    cvs = document.createElement('canvas');
+                    cvs.width = cvs.height = 1;
+                    cx = cvs.getContext('2d', { willReadFrequently: true });
+                  }
+                  cx.clearRect(0, 0, 1, 1);
+                  cx.fillStyle = '#000';
+                  cx.fillStyle = s;
+                  cx.fillRect(0, 0, 1, 1);
+                  var d = cx.getImageData(0, 0, 1, 1).data;
+                  out = [d[0], d[1], d[2], d[3] / 255];
+                } catch (e) { out = [0, 0, 0, 0]; }
+              }
+              cache[s] = out;
+              return out;
+            }
+
+            function rgb2hsl(r, g, b) {
+              r /= 255; g /= 255; b /= 255;
+              var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+              if (mx !== mn) {
+                var d = mx - mn;
+                s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+                if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+                else if (mx === g) h = (b - r) / d + 2;
+                else h = (r - g) / d + 4;
+                h *= 60;
+              }
+              return [h, s, l];
+            }
+
+            function hsl2rgb(h, s, l) {
+              h /= 360;
+              var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+              function f(t) {
+                if (t < 0) t += 1;
+                if (t > 1) t -= 1;
+                if (t < 1 / 6) return p + (q - p) * 6 * t;
+                if (t < 1 / 2) return q;
+                if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+                return p;
+              }
+              return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)];
+            }
+
+            /* convierte teal / azul / indigo a morado neon; deja intactos grises, blancos, rojos, amarillos */
+            function remap(str) {
+              if (!str || str === 'transparent' || str === 'none') return null;
+              var c = parse(str);
+              if (!c || c[3] < 0.03) return null;
+              var hsl = rgb2hsl(c[0], c[1], c[2]), H = hsl[0], S = hsl[1], L = hsl[2];
+              if (S < 0.07 || L > 0.97 || H < 150 || H > 262) return null;
+              var nh = 268 + (H - 150) * 0.1, ns, nl = L;
+              if (L < 0.12) {
+                ns = 0.72; nl = L * 0.58;
+              } else if (L < 0.22) {
+                ns = Math.min(0.75, S * 1.5 + 0.12);
+              } else if (S > 0.45 && L >= 0.3) {
+                ns = Math.min(1, S * 1.05 + 0.1);
+                nl = L < 0.72 ? Math.max(L, 0.62) : L;
+              } else {
+                ns = Math.min(0.9, S * 1.35 + 0.1);
+              }
+              var rgb = hsl2rgb(nh, ns, nl);
+              return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (Math.round(c[3] * 100) / 100) + ')';
+            }
+
+            var GRAD = /\b(?:rgba?|oklch|oklab|hsla?|lab|lch)\([^()]*\)/g;
+            function remapGrad(bi) {
+              if (!bi || bi.indexOf('gradient(') < 0) return null;
+              var changed = false;
+              var out = bi.replace(GRAD, function (m) {
+                var r = remap(m);
+                if (r) { changed = true; return r; }
+                return m;
+              });
+              return changed ? out : null;
+            }
+
+            /* ================= overrides en linea (reversibles) ================= */
+            function setImp(el, prop, val) {
+              var o = el.__dczo || (el.__dczo = {});
+              if (!(prop in o)) o[prop] = [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)];
+              el.style.setProperty(prop, val, 'important');
+            }
+            function clearOwn(el) {
+              var o = el.__dczo;
+              if (!o) return;
+              for (var p in o) {
+                if (o[p][0]) el.style.setProperty(p, o[p][0], o[p][1]);
+                else el.style.removeProperty(p);
+              }
+              el.__dczo = null;
+              el.__dczc = null;
+            }
+
+            var CP = [
+              ['color', 'color', null],
+              ['backgroundColor', 'background-color', null],
+              ['borderTopColor', 'border-top-color', 'borderTopWidth'],
+              ['borderRightColor', 'border-right-color', 'borderRightWidth'],
+              ['borderBottomColor', 'border-bottom-color', 'borderBottomWidth'],
+              ['borderLeftColor', 'border-left-color', 'borderLeftWidth']
+            ];
+            var SKIP_TAG = /^(SCRIPT|STYLE|IMG|VIDEO|CANVAS|IFRAME|LINK|META|NOSCRIPT|SOURCE|HEAD|TITLE)$/;
+
+            function controlled(el) {
+              return el.hasAttribute('data-dcz-glass') || el.hasAttribute('data-dcz-chip') ||
+                el.hasAttribute('data-dcz-cta') || el.hasAttribute('data-dcz-nav') ||
+                el.hasAttribute('data-dcz-bg') || el.hasAttribute('data-dcz-header') ||
+                el.hasAttribute('data-dcz-active') || el.hasAttribute('data-dcz-pframe') ||
+                el.hasAttribute('data-dcz-pbar');
+            }
+
+            function batch(list) {
+              var i, j, el;
+              for (i = 0; i < list.length; i++) clearOwn(list[i]);
+              var plan = [];
+              for (i = 0; i < list.length; i++) {
+                el = list[i];
+                if (SKIP_TAG.test(el.tagName) || el.id === 'dcz-css') continue;
+                if (controlled(el)) continue;
+                if (el.closest && el.closest('.dcz-brand')) continue;
+                var cs = getComputedStyle(el), ops = [];
+                for (j = 0; j < CP.length; j++) {
+                  if (CP[j][2] && parseFloat(cs[CP[j][2]]) === 0) continue;
+                  var nv = remap(cs[CP[j][0]]);
+                  if (nv) { ops.push([CP[j][1], nv]); if (j === 0) el.__dczc = cs.color; }
+                }
+                var bi = cs.backgroundImage;
+                if (bi && bi !== 'none') {
+                  var ng = remapGrad(bi);
+                  if (ng) ops.push(['background-image', ng]);
+                }
+                if (el instanceof SVGElement && el.tagName !== 'svg') {
+                  var f = cs.fill, sk = cs.stroke;
+                  if (f && f !== 'none' && f.indexOf('url') !== 0 && f !== cs.color) {
+                    var nf = remap(f); if (nf) ops.push(['fill', nf]);
+                  }
+                  if (sk && sk !== 'none' && sk.indexOf('url') !== 0 && sk !== cs.color) {
+                    var ns2 = remap(sk); if (ns2) ops.push(['stroke', ns2]);
+                  }
+                }
+                if (ops.length) plan.push([el, ops]);
+              }
+              for (i = 0; i < plan.length; i++) {
+                for (j = 0; j < plan[i][1].length; j++) setImp(plan[i][0], plan[i][1][j][0], plan[i][1][j][1]);
+              }
+            }
+
+            /* ================= logo / nombre ================= */
+            var RX = /^(svg|img|picture)$/i;
+            function like(e) { return RX.test(e.tagName) || !!e.querySelector('svg,img,picture'); }
+            function mkBrand() {
+              var s = document.createElement('span');
+              s.className = 'dcz-brand';
+              s.textContent = BRAND;
+              return s;
+            }
+            function brand() {
+              var els = document.querySelectorAll('a'), k, a;
+              for (k = 0; k < els.length; k++) {
+                a = els[k];
+                if (a.pathname !== '/' || a.hostname !== location.hostname || !like(a)) continue;
+                if (a.getBoundingClientRect().top > 150) continue;
+                a.innerHTML = '';
+                a.style.setProperty('text-decoration', 'none', 'important');
+                a.appendChild(mkBrand());
+              }
+              if ((window.scrollY || 0) > 100) return;
+              var e = document.elementFromPoint(70, 35), best = null, d, q;
+              for (d = 0; e && d < 6 && e !== document.body; d++, e = e.parentElement) {
+                q = e.getBoundingClientRect();
+                if (q.width > 260 || q.height > 70) break;
+                if (q.width >= 60 && q.height >= 14 && like(e) && ((e.innerText || '').trim() === '')) best = e;
+              }
+              if (best) {
+                if (RX.test(best.tagName)) best.replaceWith(mkBrand());
+                else { best.innerHTML = ''; best.appendChild(mkBrand()); }
+              }
+            }
+
+            /* ================= deteccion de estructura ================= */
+            function vw() { return window.innerWidth || 390; }
+            function vh() { return window.innerHeight || 800; }
+            function isDark(c) { var h = rgb2hsl(c[0], c[1], c[2]); return h[2] < 0.28; }
+            function inside(el, sel) { return !!(el.closest && el.closest(sel)); }
+
+            function tagNav() {
+              var cand = document.querySelectorAll('nav,body>*,body>*>*,body>*>*>*'), i, el, cs, r, best = null;
+              var prev = document.querySelector('[data-dcz-nav]');
+              if (prev && prev.isConnected) best = prev;
+              for (i = 0; i < cand.length && !best; i++) {
+                el = cand[i];
+                cs = getComputedStyle(el);
+                if (cs.position !== 'fixed') continue;
+                r = el.getBoundingClientRect();
+                if (r.width < vw() * 0.85 || r.height < 40 || r.height > 150 || r.bottom < vh() - 6) continue;
+                if (el.querySelectorAll('a').length < 3) continue;
+                if (!best || best.contains(el) === false && el.contains(best)) best = el;
+              }
+              if (!best) return;
+              if (!best.hasAttribute('data-dcz-nav')) { clearOwn(best); best.setAttribute('data-dcz-nav', ''); }
+
+              var links = best.querySelectorAll('a'), i, was = [], now = [];
+              for (i = 0; i < links.length; i++) {
+                was.push(links[i].hasAttribute('data-dcz-active'));
+                links[i].removeAttribute('data-dcz-active');
+              }
+              var sats = [];
+              for (i = 0; i < links.length; i++) {
+                var sat = 0, kids = [links[i]], q = links[i].querySelectorAll('*'), t;
+                for (t = 0; t < q.length && t < 6; t++) kids.push(q[t]);
+                for (t = 0; t < kids.length; t++) {
+                  var c = parse(kids[t].__dczc || getComputedStyle(kids[t]).color);
+                  if (c[3] > 0.5) sat = Math.max(sat, rgb2hsl(c[0], c[1], c[2])[1]);
+                }
+                sats.push(sat);
+              }
+              var hi = 0;
+              for (i = 0; i < sats.length; i++) if (sats[i] > 0.3) hi++;
+              for (i = 0; i < links.length; i++) now.push((hi === 1 || hi === 2) && sats[i] > 0.3);
+              var changed = [];
+              for (i = 0; i < links.length; i++) {
+                if (now[i]) { clearOwn(links[i]); links[i].setAttribute('data-dcz-active', ''); }
+                if (now[i] !== was[i]) changed.push(links[i]);
+              }
+              for (i = 0; i < changed.length; i++) mark(changed[i]);
+            }
+
+            function tagHeader() {
+              var h = document.querySelector('header'), r;
+              if (!h) {
+                var b = document.querySelector('.dcz-brand');
+                h = b;
+                while (h && h !== document.body) {
+                  r = h.getBoundingClientRect();
+                  if (r.width >= vw() * 0.85 && r.height < 160) break;
+                  h = h.parentElement;
+                }
+                if (!h || h === document.body) return;
+              }
+              r = h.getBoundingClientRect();
+              if (r.width < vw() * 0.85 || r.height > 170 || r.top > 80) return;
+              if (!h.hasAttribute('data-dcz-header')) { clearOwn(h); h.setAttribute('data-dcz-header', ''); }
+              var btns = h.querySelectorAll('button,a'), i, el, rr;
+              for (i = 0; i < btns.length; i++) {
+                el = btns[i];
+                if (el.querySelector('.dcz-brand') || el.hasAttribute('data-dcz-glass')) continue;
+                rr = el.getBoundingClientRect();
+                if (rr.width >= 28 && rr.width <= 66 && rr.height >= 28 && rr.height <= 66) {
+                  clearOwn(el);
+                  el.setAttribute('data-dcz-glass', '');
+                  el.style.setProperty('border-radius', '16px', 'important');
+                }
+              }
+            }
+
+            function tagCta() {
+              var els = document.querySelectorAll('a,button'), i, el, cs, c, r;
+              for (i = 0; i < els.length; i++) {
+                el = els[i];
+                if (el.hasAttribute('data-dcz-cta') || inside(el, '[data-dcz-nav],[data-dcz-header]')) continue;
+                cs = getComputedStyle(el);
+                c = parse(cs.backgroundColor);
+                if (c[3] < 0.9 || c[0] < 232 || c[1] < 232 || c[2] < 232) continue;
+                r = el.getBoundingClientRect();
+                if (r.height < 34 || r.height > 84 || r.width < 90 || r.width > 380) continue;
+                clearOwn(el);
+                el.setAttribute('data-dcz-cta', '');
+              }
+            }
+
+            function tagChips() {
+              var els = document.querySelectorAll('a,span,button,li'), i, el, cs, r, n = 0, c, bw, rad;
+              for (i = 0; i < els.length && n < 60; i++) {
+                el = els[i];
+                if (el.hasAttribute('data-dcz-chip') || controlled(el)) continue;
+                if (inside(el, '[data-dcz-nav],[data-dcz-cta]')) continue;
+                r = el.getBoundingClientRect();
+                if (r.height < 22 || r.height > 58 || r.width < 36 || r.width > 250) continue;
+                var txt = (el.innerText || '').trim();
+                if (!txt || txt.length > 26 || el.children.length > 3) continue;
+                cs = getComputedStyle(el);
+                rad = parseFloat(cs.borderTopLeftRadius) || 0;
+                if (rad < Math.min(r.height * 0.3, 10)) continue;
+                bw = parseFloat(cs.borderTopWidth) || 0;
+                c = parse(cs.backgroundColor);
+                if (bw < 0.5 && c[3] < 0.05) continue;
+                if (el.tagName === 'A' && el.querySelector('img')) continue;
+                clearOwn(el);
+                el.setAttribute('data-dcz-chip', '');
+                n++;
+              }
+            }
+
+            var CAST_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M21,3H3C1.9,3 1,3.9 1,5v3h2V5h18v14h-7v2h7c1.1,0 2,-0.9 2,-2V5C23,3.9 22.1,3 21,3z M1,18v3h3C4,19.34 2.66,18 1,18z M1,14v2c2.76,0 5,2.24 5,5h2C8,17.13 4.87,14 1,14z M1,10v2c4.97,0 9,4.03 9,9h2C12,14.92 7.07,10 1,10z"/></svg>';
+
+            function castBtn() {
+              if (!window.DCZCast) return;
+              var h = document.querySelector('[data-dcz-header]');
+              if (!h || h.querySelector('[data-dcz-cast]')) return;
+              var tpl = h.querySelectorAll('[data-dcz-glass]');
+              if (!tpl.length) return;
+              var first = tpl[0], last = tpl[tpl.length - 1], r = last.getBoundingClientRect();
+              var b = document.createElement('button');
+              b.type = 'button';
+              b.className = last.className;
+              b.setAttribute('data-dcz-cast', '');
+              b.setAttribute('data-dcz-glass', '');
+              b.setAttribute('aria-label', 'Transmitir a la TV');
+              b.style.cssText = 'display:flex;align-items:center;justify-content:center;padding:0;' +
+                'width:' + Math.round(r.width) + 'px;height:' + Math.round(r.height) + 'px;border-radius:16px;';
+              b.innerHTML = CAST_SVG;
+              b.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                try { window.DCZCast.cast(); } catch (x) {}
+              }, true);
+              first.parentNode.insertBefore(b, first);
+            }
+
+            function tagTitle() {
+              var h = document.querySelector('h1');
+              if (h && !h.hasAttribute('data-dcz-title')) h.setAttribute('data-dcz-title', '');
+            }
+
+            function tagCards() {
+              var imgs = document.querySelectorAll('a img,a picture'), i, im, a, r, n = 0;
+              for (i = 0; i < imgs.length && n < 80; i++) {
+                im = imgs[i];
+                a = im.closest('a');
+                if (!a || inside(a, '[data-dcz-nav],[data-dcz-header]') || a.querySelector('.dcz-brand')) continue;
+                r = a.getBoundingClientRect();
+                if (r.width < 110 || r.width > 720 || r.height < 70) continue;
+                if (!a.hasAttribute('data-dcz-card')) a.setAttribute('data-dcz-card', '');
+                var poster = im.parentElement;
+                if (!poster || poster === a) poster = im;
+                else {
+                  var pr = poster.getBoundingClientRect();
+                  if (pr.width < r.width * 0.6 || pr.height < 60) poster = im;
+                }
+                if (!poster.hasAttribute('data-dcz-poster')) poster.setAttribute('data-dcz-poster', '');
+                n++;
+                // etiquetas flotantes sobre el poster
+                if (poster !== im) {
+                  var ab = poster.querySelectorAll('*'), t, e2, rr, cs2, c2;
+                  for (t = 0; t < ab.length && t < 24; t++) {
+                    e2 = ab[t];
+                    if (e2.hasAttribute('data-dcz-chip') || e2.tagName === 'IMG' || e2.tagName === 'svg' || e2.closest('svg')) continue;
+                    rr = e2.getBoundingClientRect();
+                    if (rr.height < 18 || rr.height > 52 || rr.width < 30 || rr.width > 220) continue;
+                    cs2 = getComputedStyle(e2);
+                    c2 = parse(cs2.backgroundColor);
+                    if (c2[3] < 0.05 && cs2.backgroundImage === 'none') continue;
+                    if (!(e2.innerText || '').trim()) continue;
+                    clearOwn(e2);
+                    e2.setAttribute('data-dcz-chip', '');
+                  }
+                }
+              }
+            }
+
+            function tagRows() {
+              if (location.pathname !== '/') return;
+              var cards = document.querySelectorAll('[data-dcz-card]'), i, g, p, depth, seen = [], cs, ch;
+              for (i = 0; i < cards.length; i++) {
+                p = cards[i];
+                for (depth = 0; p && p !== document.body && depth < 5; depth++, p = p.parentElement) {
+                  cs = getComputedStyle(p);
+                  if (cs.display === 'grid' && p.children.length >= 3) {
+                    if (seen.indexOf(p) < 0) seen.push(p);
+                    break;
+                  }
+                }
+              }
+              for (i = 0; i < seen.length; i++) {
+                g = seen[i];
+                if (g.hasAttribute('data-dcz-row')) continue;
+                g.style.setProperty('--dcz-pad', Math.max(12, Math.round(g.getBoundingClientRect().left)) + 'px');
+                g.setAttribute('data-dcz-row', '');
+              }
+            }
+
+            function tagBg() {
+              var cand = document.querySelectorAll('body>*,body>*>*,body>*>*>*,main,section'), i, el, cs, c, r;
+              for (i = 0; i < cand.length; i++) {
+                el = cand[i];
+                if (el.hasAttribute('data-dcz-bg') || controlled(el) || SKIP_TAG.test(el.tagName)) continue;
+                r = el.getBoundingClientRect();
+                if (r.width < vw() * 0.9 || r.height < 140) continue;
+                cs = getComputedStyle(el);
+                c = parse(cs.backgroundColor);
+                if (c[3] > 0.85 && isDark(c)) { clearOwn(el); el.setAttribute('data-dcz-bg', ''); }
+              }
+            }
+
+            function tagPlayer() {
+              var vids = document.querySelectorAll('video'), i, v, r, c, p, d, pr;
+              for (i = 0; i < vids.length; i++) {
+                v = vids[i];
+                r = v.getBoundingClientRect();
+                if (r.width < 200 || r.height < 110) continue;
+                c = v; p = v.parentElement;
+                for (d = 0; p && p !== document.body && d < 4; d++, p = p.parentElement) {
+                  pr = p.getBoundingClientRect();
+                  if (pr.width > r.width + 24 || pr.height > r.height + 60) break;
+                  c = p;
+                }
+                if (!c.hasAttribute('data-dcz-pframe')) { clearOwn(c); c.setAttribute('data-dcz-pframe', ''); }
+                var kids = c.querySelectorAll('*'), t, e, rr, cs, cr = c.getBoundingClientRect(), n = 0;
+                for (t = 0; t < kids.length && t < 80 && n < 3; t++) {
+                  e = kids[t];
+                  if (e.tagName === 'VIDEO' || e.hasAttribute('data-dcz-pbar')) continue;
+                  rr = e.getBoundingClientRect();
+                  if (rr.width < cr.width * 0.6 || rr.height < 30 || rr.height > 110 || rr.bottom < cr.bottom - 14) continue;
+                  cs = getComputedStyle(e);
+                  if (cs.position !== 'absolute') continue;
+                  clearOwn(e);
+                  e.setAttribute('data-dcz-pbar', '');
+                  n++;
+                }
+              }
+              var fr = document.querySelectorAll('iframe');
+              for (i = 0; i < fr.length; i++) {
+                r = fr[i].getBoundingClientRect();
+                if (r.width >= vw() * 0.6 && r.height >= 140 && r.height <= r.width * 0.9 && !fr[i].hasAttribute('data-dcz-pframe')) {
+                  fr[i].setAttribute('data-dcz-pframe', '');
+                }
+              }
+            }
+
+            function detect() {
+              try { tagBg(); } catch (e) {}
+              try { brand(); } catch (e) {}
+              try { tagHeader(); } catch (e) {}
+              try { castBtn(); } catch (e) {}
+              try { tagCta(); } catch (e) {}
+              try { tagChips(); } catch (e) {}
+              try { tagTitle(); } catch (e) {}
+              try { tagCards(); } catch (e) {}
+              try { tagRows(); } catch (e) {}
+              try { tagNav(); } catch (e) {}
+              try { tagPlayer(); } catch (e) {}
+            }
+
+            /* ================= bucle ================= */
+            var dirty = [], timer = 0;
+            function sched() { if (!timer) timer = setTimeout(run, 140); }
+            function mark(n) { if (n && n.nodeType === 1 && n.id !== 'dcz-css') dirty.push(n); sched(); }
+
+            function run() {
+              timer = 0;
+              try {
+                ensureCss();
+                var roots = dirty; dirty = [];
+                var set = new Set(), list = [], i, j, kids, over = false;
+                for (i = 0; i < roots.length && !over; i++) {
+                  var rt = roots[i];
+                  if (!rt.isConnected) continue;
+                  if (!set.has(rt)) { set.add(rt); list.push(rt); }
+                  kids = rt.querySelectorAll('*');
+                  for (j = 0; j < kids.length; j++) {
+                    if (!set.has(kids[j])) { set.add(kids[j]); list.push(kids[j]); }
+                    if (list.length > 1500) { over = true; break; }
+                  }
+                }
+                batch(list);
+                detect();
+              } catch (e) {}
+              if (dirty.length) sched();
+            }
+
+            var mo = new MutationObserver(function (muts) {
+              for (var i = 0; i < muts.length; i++) {
+                var m = muts[i];
+                if (m.type === 'attributes') mark(m.target);
+                else {
+                  for (var j = 0; j < m.addedNodes.length; j++) mark(m.addedNodes[j]);
+                  if (m.removedNodes.length) sched();
+                }
+              }
+            });
+            mo.observe(de, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+
+            function kick() { if (document.body) mark(document.body); else sched(); }
+            ensureCss();
+            kick();
+            document.addEventListener('DOMContentLoaded', kick);
+            window.addEventListener('load', kick);
+            window.addEventListener('resize', function () { kick(); });
+            window.addEventListener('orientationchange', function () { setTimeout(kick, 300); });
+          })();
+          EOF
+
+          cat > app/src/main/assets/player.js << 'EOF'
+          (function () {
+            'use strict';
+            if (window.__dczp) return;
+            window.__dczp = 1;
+
+            var SKIP = __SKIP__;      /* segundos que salta el boton de opening */
+            var STEP = 10;            /* segundos de adelantar / retroceder */
+            var MIN_DUR = 120;        /* ignora anuncios y videos cortos */
+            var OP_WINDOW = 420;      /* el boton de opening aparece en los primeros 7 min */
+
+            var V = null, host = null, wrap = null, ui = {}, hideT = 0, toastT = 0, lastTap = { t: 0, x: 0 };
+            var NS = 'http://www.w3.org/2000/svg';
+
+            function el(tag, cls, txt) {
+              var e = document.createElement(tag);
+              if (cls) e.className = cls;
+              if (txt) e.textContent = txt;
+              return e;
+            }
+            function sv(vb, build) {
+              var s = document.createElementNS(NS, 'svg');
+              s.setAttribute('viewBox', vb);
+              s.setAttribute('width', '26');
+              s.setAttribute('height', '26');
+              build(s);
+              return s;
+            }
+            function node(tag, attrs) {
+              var n = document.createElementNS(NS, tag);
+              for (var k in attrs) n.setAttribute(k, attrs[k]);
+              return n;
+            }
+            function replayIcon(forward) {
+              return sv('0 0 48 48', function (s) {
+                var g = node('g', forward ? { transform: 'translate(48,0) scale(-1,1)' } : {});
+                g.appendChild(node('path', { d: 'M24 11A15 15 0 1 1 13.4 15.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '3.6', 'stroke-linecap': 'round' }));
+                g.appendChild(node('path', { d: 'M15.5 11L25.5 4.8L25.5 17.2Z', fill: 'currentColor' }));
+                s.appendChild(g);
+                var t = node('text', { x: '24', y: '31', 'text-anchor': 'middle', 'font-size': '15', 'font-weight': '800', fill: 'currentColor', 'font-family': 'sans-serif' });
+                t.textContent = String(STEP);
+                s.appendChild(t);
+              });
+            }
+            function skipIcon() {
+              return sv('0 0 48 48', function (s) {
+                s.appendChild(node('path', { d: 'M7 10L23 24L7 38ZM23 10L39 24L23 38Z', fill: 'currentColor' }));
+                s.appendChild(node('rect', { x: '40', y: '10', width: '4.5', height: '28', rx: '1.6', fill: 'currentColor' }));
+              });
+            }
+
+            var CSS = `
+          :host{all:initial}
+          .wrap{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;font-family:system-ui,-apple-system,Roboto,sans-serif;color:#fff;overflow:hidden}
+          .line{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.14)}
+          .line i{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 50%;transform:scaleX(0);
+            background:linear-gradient(90deg,#7c3aed,#c026d3 62%,#f0abfc);box-shadow:0 0 10px #c026d3,0 0 22px rgba(168,85,247,.85)}
+          .pill{position:absolute;right:12px;bottom:58px;display:flex;align-items:center;gap:6px;padding:6px;border-radius:28px;
+            background:linear-gradient(135deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 50%,rgba(190,90,255,.22));
+            -webkit-backdrop-filter:blur(18px) saturate(190%) brightness(1.1);backdrop-filter:blur(18px) saturate(190%) brightness(1.1);
+            border:1px solid rgba(255,255,255,.3);
+            box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 16px rgba(168,85,247,.18),0 10px 30px rgba(124,58,237,.6);
+            opacity:0;transform:translateY(10px) scale(.96);transition:opacity .25s,transform .25s;pointer-events:none}
+          .show .pill{opacity:1;transform:none;pointer-events:auto}
+          .btn{display:flex;align-items:center;justify-content:center;gap:6px;height:44px;min-width:44px;padding:0 10px;border-radius:22px;
+            color:#fff;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);font-size:13px;font-weight:700;letter-spacing:.02em;
+            -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;cursor:pointer;
+            filter:drop-shadow(0 0 6px rgba(192,132,252,.7))}
+          .btn:active{transform:scale(.92);background:rgba(192,38,211,.35)}
+          .op{padding:0 14px 0 12px;background:linear-gradient(135deg,rgba(180,92,255,.9),rgba(124,58,237,.85) 50%,rgba(224,64,251,.9));
+            border-color:rgba(255,255,255,.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 0 22px rgba(217,70,239,.6);filter:none}
+          .op svg{width:22px;height:22px}
+          .hide{display:none}
+          .toast{position:absolute;left:50%;top:14px;transform:translate(-50%,-8px);padding:8px 16px;border-radius:20px;font-size:14px;font-weight:700;white-space:nowrap;
+            background:linear-gradient(135deg,rgba(255,255,255,.26),rgba(120,40,200,.5));border:1px solid rgba(255,255,255,.3);
+            -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 8px 24px rgba(124,58,237,.6);
+            opacity:0;transition:opacity .2s,transform .2s}
+          .toast.on{opacity:1;transform:translate(-50%,0)}
+          .rip{position:absolute;top:50%;width:34%;aspect-ratio:1;margin-top:-17%;border-radius:50%;display:flex;align-items:center;justify-content:center;
+            font-size:20px;font-weight:800;opacity:0;pointer-events:none;
+            background:radial-gradient(circle,rgba(192,38,211,.5),rgba(124,58,237,.18) 65%,transparent 70%);text-shadow:0 0 12px #c026d3}
+          .rip.l{left:2%}.rip.r{right:2%}
+          .rip.go{animation:rip .55s ease-out}
+          @keyframes rip{0%{opacity:0;transform:scale(.7)}25%{opacity:1}100%{opacity:0;transform:scale(1.15)}}
+          `;
+
+            function buildUI() {
+              if (host) return;
+              host = el('div', 'dczp-host');
+              host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;display:none';
+              var sh = host.attachShadow({ mode: 'open' });
+              var st = el('style'); st.textContent = CSS; sh.appendChild(st);
+              wrap = el('div', 'wrap'); sh.appendChild(wrap);
+
+              var line = el('div', 'line'); ui.bar = el('i'); line.appendChild(ui.bar); wrap.appendChild(line);
+
+              var pill = el('div', 'pill');
+              ui.back = el('div', 'btn'); ui.back.appendChild(replayIcon(false));
+              ui.fwd = el('div', 'btn'); ui.fwd.appendChild(replayIcon(true));
+              ui.op = el('div', 'btn op'); ui.op.appendChild(skipIcon()); ui.op.appendChild(el('span', '', 'Saltar OP'));
+              pill.appendChild(ui.back); pill.appendChild(ui.fwd); pill.appendChild(ui.op);
+              wrap.appendChild(pill);
+
+              ui.toast = el('div', 'toast'); wrap.appendChild(ui.toast);
+              ui.rl = el('div', 'rip l'); ui.rr = el('div', 'rip r'); wrap.appendChild(ui.rl); wrap.appendChild(ui.rr);
+
+              function tap(node, fn) {
+                var stop = function (e) { e.stopPropagation(); };
+                node.addEventListener('touchstart', stop, { passive: true });
+                node.addEventListener('pointerdown', stop);
+                node.addEventListener('click', function (e) { e.stopPropagation(); e.preventDefault(); fn(); });
+              }
+              tap(ui.back, function () { seek(-STEP, 'l'); });
+              tap(ui.fwd, function () { seek(STEP, 'r'); });
+              tap(ui.op, function () { seek(SKIP, 'r', 'Opening saltado  +' + SKIP + ' s'); });
+            }
+
+            function toast(msg) {
+              if (!ui.toast) return;
+              ui.toast.textContent = msg;
+              ui.toast.classList.add('on');
+              clearTimeout(toastT);
+              toastT = setTimeout(function () { ui.toast.classList.remove('on'); }, 1300);
+            }
+            function ripple(side, label) {
+              var r = side === 'l' ? ui.rl : ui.rr;
+              if (!r) return;
+              r.textContent = label;
+              r.classList.remove('go');
+              void r.offsetWidth;
+              r.classList.add('go');
+            }
+            function seek(d, side, msg) {
+              var v = V;
+              if (!v) return;
+              var t = v.currentTime + d, dur = v.duration;
+              if (isFinite(dur)) t = Math.min(t, Math.max(0, dur - 0.3));
+              v.currentTime = Math.max(0, t);
+              var sign = d > 0 ? '+' : '\u2212';
+              toast(msg || (sign + Math.abs(d) + ' s'));
+              ripple(side, sign + Math.abs(d));
+              poke();
+              update();
+            }
+
+            function show() { if (wrap) wrap.classList.add('show'); }
+            function hide() { if (wrap) wrap.classList.remove('show'); }
+            function poke() {
+              show();
+              clearTimeout(hideT);
+              hideT = setTimeout(function () { if (V && !V.paused) hide(); }, 3500);
+            }
+
+            function parentFor(v) {
+              var fs = document.fullscreenElement || document.webkitFullscreenElement;
+              if (fs && fs.tagName !== 'VIDEO' && fs.contains(v)) return fs;
+              return document.body || document.documentElement;
+            }
+
+            function layout() {
+              if (!V || !host) return;
+              if (!V.isConnected) { host.style.display = 'none'; return; }
+              var r = V.getBoundingClientRect();
+              if (r.width < 160 || r.height < 90 || r.bottom < 0 || r.top > (window.innerHeight || 800)) {
+                host.style.display = 'none';
+                return;
+              }
+              var p = parentFor(V);
+              if (host.parentNode !== p) p.appendChild(host);
+              var s = host.style;
+              s.display = 'block';
+              if (p === document.body || p === document.documentElement) {
+                s.position = 'fixed';
+                s.left = r.left + 'px'; s.top = r.top + 'px';
+              } else {
+                var pr = p.getBoundingClientRect();
+                s.position = 'absolute';
+                s.left = (r.left - pr.left) + 'px'; s.top = (r.top - pr.top) + 'px';
+              }
+              s.width = r.width + 'px';
+              s.height = r.height + 'px';
+            }
+
+            function update() {
+              if (!V || !ui.bar) return;
+              var dur = V.duration, t = V.currentTime;
+              ui.bar.style.transform = 'scaleX(' + (isFinite(dur) && dur > 0 ? Math.min(1, t / dur) : 0) + ')';
+              var inOp = isFinite(dur) && dur > 600 && t < OP_WINDOW;
+              ui.op.classList.toggle('hide', !inOp);
+            }
+
+            function ok(v) { return v && (v.duration > MIN_DUR); }
+
+            function adopt(v) {
+              if (!ok(v)) return;
+              var r = v.getBoundingClientRect();
+              if (r.width < 160 || r.height < 90) return;
+              if (V !== v) { V = v; }
+              buildUI();
+              layout();
+              update();
+              if (v.paused) show();
+            }
+
+            function bind(v) {
+              if (v.__dczpb) return;
+              v.__dczpb = 1;
+              ['loadedmetadata', 'durationchange', 'play', 'playing', 'seeked', 'timeupdate'].forEach(function (n) {
+                v.addEventListener(n, function () {
+                  if (V !== v) adopt(v); else update();
+                  if (n === 'play' || n === 'playing') poke();
+                });
+              });
+              v.addEventListener('pause', function () { if (V === v) show(); });
+              if (v.readyState > 0) adopt(v);
+            }
+
+            function scan(root, depth) {
+              var vids = root.querySelectorAll ? root.querySelectorAll('video') : [], i;
+              for (i = 0; i < vids.length; i++) bind(vids[i]);
+              if (depth > 3 || !root.querySelectorAll) return;
+              var all = root.querySelectorAll('*');
+              for (i = 0; i < all.length && i < 4000; i++) if (all[i].shadowRoot) scan(all[i].shadowRoot, depth + 1);
+            }
+
+            /* eventos de video dentro del documento */
+            ['loadedmetadata', 'play', 'playing', 'timeupdate', 'durationchange'].forEach(function (n) {
+              document.addEventListener(n, function (e) {
+                if (e.target && e.target.tagName === 'VIDEO') bind(e.target);
+              }, true);
+            });
+
+            /* mostrar controles al tocar el video */
+            function inside(x, y) {
+              if (!V) return false;
+              var r = V.getBoundingClientRect();
+              return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+            }
+            ['pointerdown', 'touchstart', 'mousemove'].forEach(function (n) {
+              document.addEventListener(n, function (e) {
+                var t = e.touches && e.touches[0] ? e.touches[0] : e;
+                if (V && inside(t.clientX, t.clientY)) poke();
+              }, { capture: true, passive: true });
+            });
+
+            /* doble toque en los lados: -10 / +10 */
+            document.addEventListener('touchend', function (e) {
+              if (!V) return;
+              if (host && e.composedPath && e.composedPath().indexOf(host) >= 0) return;
+              var t = e.changedTouches && e.changedTouches[0];
+              if (!t || !inside(t.clientX, t.clientY)) return;
+              var r = V.getBoundingClientRect();
+              if (t.clientY > r.top + r.height * 0.78) return;
+              var now = Date.now();
+              if (now - lastTap.t < 320 && Math.abs(t.clientX - lastTap.x) < 70) {
+                var f = (t.clientX - r.left) / r.width;
+                if (f < 0.36) seek(-STEP, 'l');
+                else if (f > 0.64) seek(STEP, 'r');
+                lastTap.t = 0;
+              } else {
+                lastTap = { t: now, x: t.clientX };
+              }
+            }, { capture: true, passive: true });
+
+            ['fullscreenchange', 'webkitfullscreenchange', 'resize', 'scroll', 'orientationchange'].forEach(function (n) {
+              window.addEventListener(n, function () { setTimeout(layout, 60); }, true);
+              document.addEventListener(n, function () { setTimeout(layout, 60); }, true);
+            });
+            setInterval(layout, 500);
+
+            /* busca videos (incluye los que estan dentro de shadow DOM) */
+            function tick() { try { scan(document, 0); } catch (e) {} }
+            var mo = new MutationObserver(function () { clearTimeout(tick._t); tick._t = setTimeout(tick, 400); });
+            function start() {
+              mo.observe(document, { childList: true, subtree: true });
+              tick();
+              setInterval(function () { if (!V) tick(); }, 2000);
+            }
+            start();
+          })();
+          EOF
+
+          sed -i "s|__NAME__|$APP_NAME|g" app/src/main/res/values/strings.xml
+          sed -i "s|__URL__|$APP_URL|g" app/src/main/java/com/miapp/web/MainActivity.java
+          sed -i "s|__BRAND__|$BRAND_NAME|g" app/src/main/assets/inject.js
+          sed -i "s|__SKIP__|$SKIP_OP_SECONDS|g" app/src/main/assets/player.js
+
+      - name: Compilar el APK
+        working-directory: webapp
+        run: gradle assembleDebug --no-daemon
+
+      - name: Guardar el APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: webapp/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
